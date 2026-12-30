@@ -306,6 +306,9 @@
       height: 100%;
       background: #F4F1E8;
     }
+    .editorial-tiles {
+      filter: grayscale(82%) sepia(18%) brightness(107%) contrast(84%);
+    }
 
     /* Floating Colorbar Legend on Map */
     .map-legend {
@@ -789,7 +792,7 @@
       },
       sun_floor: {
         title: 'Winter Direct Sun Hours (Nov–Feb)',
-        min: 0, max: 6.5, labels: ['0 hrs (Shade)', '3 hrs', '6.5+ hrs'],
+        min: 0, max: 9.0, labels: ['0 hrs (Shade)', '4.5 hrs', '9+ hrs'],
         stops: [[0, '#E2DDD2'], [0.22, '#DFCFAF'], [0.55, '#DF9F3B'], [0.82, '#C26E16'], [1, '#8A4208']]
       },
       quiet: {
@@ -859,12 +862,12 @@
         zoomControl: true,
       });
 
-      // Clean warm-toned editorial light street map (Carto Positron Light) + Google Satellite toggle
-      tileEditorial = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-        attribution: '&copy; OpenStreetMap &copy; CARTO',
-        subdomains: 'abcd',
-        maxZoom: 20,
-        opacity: 0.55,
+      // Clean warm-toned editorial street underlay (100% free OSM tiles styled warm parchment via CSS, zero API keys!)
+      tileEditorial = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors',
+        maxZoom: 19,
+        opacity: 0.44,
+        className: 'editorial-tiles',
       }).addTo(map);
 
       tileSat = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
@@ -986,7 +989,7 @@
       fbWrap.innerHTML = '';
       b.wf.forEach((hrs, i) => {
         const fl = i + 1;
-        const hPct = Math.max(6, Math.min(100, (hrs / 6.5) * 100));
+        const hPct = Math.max(6, Math.min(100, (hrs / 9.5) * 100));
         const activeBar = (state.mode === 'sunlight' && state.floor === String(fl));
         const col = activeBar ? '#9E540C' : (hrs >= 2.5 ? '#D4912A' : '#CFC9BC');
         fbWrap.innerHTML += `
