@@ -1,0 +1,1168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mirpur DOHS — Interactive Building Livability Explorer</title>
+  <meta name="description" content="Explore deterministic building-by-building livability scores for 1,387 residential buildings in Mirpur DOHS, Dhaka — sunlight by floor (1F-5F), traffic quietness, greenery & water viewshed, and open airflow." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --forest: #1B2A23;
+      --forest-mid: #274035;
+      --emerald: #185A40;
+      --sage: #8FB09D;
+      --cream: #F7F4EC;
+      --parchment: #EFECE3;
+      --border: #D9D3C5;
+      --ink: #1E2822;
+      --muted: #5C6860;
+      --terracotta: #B96B52;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      width: 100%;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--cream);
+      color: var(--ink);
+      overflow: hidden;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    /* Top Editorial Header */
+    header {
+      background: var(--forest);
+      color: var(--cream);
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      border-bottom: 1px solid #2A3F35;
+      z-index: 1000;
+      flex-shrink: 0;
+    }
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand h1 {
+      font-family: 'Cormorant Garamond', Georgia, serif;
+      font-size: 24px;
+      letter-spacing: 0.14em;
+      font-weight: 700;
+      line-height: 1;
+      color: var(--cream);
+    }
+    .brand .sub {
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--sage);
+      font-weight: 600;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .basemap-toggle {
+      display: inline-flex;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 999px;
+      padding: 2px;
+    }
+    .basemap-toggle button {
+      border: none;
+      background: transparent;
+      color: #C7D5CC;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .basemap-toggle button.active {
+      background: var(--cream);
+      color: var(--forest);
+    }
+
+    /* Main Workspace */
+    .workspace {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+      position: relative;
+    }
+
+    /* Left Control Sidebar */
+    aside.controls {
+      width: 340px;
+      background: var(--cream);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      z-index: 800;
+      flex-shrink: 0;
+    }
+
+    .section {
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+    .section-label {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    /* Criterion Mode Pills */
+    .mode-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .mode-btn {
+      border: 1px solid var(--border);
+      background: #FFFFFF;
+      color: var(--ink);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 9px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      transition: all 0.15s ease;
+    }
+    .mode-btn.full { grid-column: 1 / -1; }
+    .mode-btn:hover { border-color: #9FB5A8; background: #FBF9F4; }
+    .mode-btn.active {
+      background: var(--forest);
+      color: var(--cream);
+      border-color: var(--forest);
+      box-shadow: 0 2px 8px rgba(27,42,35,0.18);
+    }
+    .mode-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    /* Sub-panels: Sliders & Floor Selector */
+    .sliders-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .slider-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .slider-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .slider-head span.val {
+      color: var(--emerald);
+      font-variant-numeric: tabular-nums;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--emerald);
+      height: 5px;
+      cursor: pointer;
+    }
+
+    .presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 10px;
+    }
+    .preset-btn {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--parchment);
+      color: var(--ink);
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+    .preset-btn:hover { background: #E3DED2; }
+
+    /* Floor Selector for Sunlight Mode */
+    .floor-bar {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 4px;
+    }
+    .floor-btn {
+      border: 1px solid var(--border);
+      background: #FFF;
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 0;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+    .floor-btn.active {
+      background: #B86B14;
+      border-color: #B86B14;
+      color: #FFF;
+    }
+    .helper-note {
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.45;
+      margin-top: 8px;
+    }
+
+    /* Filter toggles */
+    .toggles {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .toggle-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .toggle-item input {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--emerald);
+      cursor: pointer;
+    }
+
+    /* Live Summary KPIs */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .kpi-card {
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 11px;
+    }
+    .kpi-card .k-num {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--forest);
+      font-variant-numeric: tabular-nums;
+    }
+    .kpi-card .k-lbl {
+      font-size: 10.5px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    /* Map Container */
+    .map-stage {
+      flex: 1;
+      position: relative;
+      min-width: 0;
+      background: #F4F1E8;
+    }
+    #map {
+      width: 100%;
+      height: 100%;
+      background: #F4F1E8;
+    }
+
+    /* Floating Colorbar Legend on Map */
+    .map-legend {
+      position: absolute;
+      bottom: 22px;
+      left: 20px;
+      z-index: 600;
+      background: rgba(247, 244, 236, 0.94);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      box-shadow: 0 4px 18px rgba(27,42,35,0.12);
+      min-width: 235px;
+    }
+    .legend-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--forest);
+      margin-bottom: 6px;
+    }
+    .legend-ramp {
+      height: 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(0,0,0,0.1);
+      margin-bottom: 5px;
+    }
+    .legend-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .legend-road {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 7px;
+      padding-top: 6px;
+      border-top: 1px solid var(--border);
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+    .road-swatch {
+      width: 18px;
+      height: 3px;
+      background: var(--terracotta);
+      border-radius: 2px;
+    }
+
+    /* Floating Inspector Panel (Top Right of Map) */
+    .inspector {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      width: 315px;
+      max-height: calc(100% - 40px);
+      overflow-y: auto;
+      z-index: 700;
+      background: rgba(247, 244, 236, 0.96);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 15px 16px;
+      box-shadow: 0 8px 28px rgba(27,42,35,0.16);
+      display: none;
+    }
+    .inspector.visible { display: block; }
+    .insp-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .insp-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: var(--forest);
+      line-height: 1.25;
+    }
+    .insp-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .insp-close {
+      border: none;
+      background: transparent;
+      font-size: 18px;
+      color: var(--muted);
+      cursor: pointer;
+      line-height: 1;
+      padding: 2px 4px;
+    }
+    .insp-score-box {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      background: var(--forest);
+      color: var(--cream);
+      border-radius: 8px;
+      padding: 10px 13px;
+      margin-bottom: 12px;
+    }
+    .insp-score-big {
+      font-size: 26px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .insp-score-big small {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--sage);
+    }
+    .insp-rank {
+      font-size: 11.5px;
+      color: var(--sage);
+      text-align: right;
+    }
+
+    .metric-bars {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .m-row .m-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.5px;
+      font-weight: 600;
+      margin-bottom: 3px;
+    }
+    .m-track {
+      height: 6px;
+      background: #E2DDD2;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .m-fill {
+      height: 100%;
+      border-radius: 999px;
+    }
+
+    /* 5-Floor Winter Sun Mini Chart */
+    .floor-chart-box {
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 11px;
+      margin-bottom: 10px;
+    }
+    .floor-chart-title {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--forest);
+      margin-bottom: 8px;
+    }
+    .floor-bars {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+      align-items: end;
+      height: 58px;
+    }
+    .fb-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      height: 100%;
+      justify-content: flex-end;
+    }
+    .fb-val { font-size: 9.5px; font-weight: 600; color: var(--muted); }
+    .fb-bar {
+      width: 100%;
+      border-radius: 4px 4px 0 0;
+      min-height: 3px;
+      background: #D69632;
+    }
+    .fb-lbl { font-size: 10px; font-weight: 700; color: var(--ink); }
+
+    .insp-meta {
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.5;
+      border-top: 1px solid var(--border);
+      padding-top: 8px;
+    }
+
+    /* Methodology Details */
+    details.caveats {
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    details.caveats summary {
+      font-weight: 700;
+      color: var(--forest);
+      cursor: pointer;
+      user-select: none;
+      margin-bottom: 4px;
+    }
+    details.caveats ul {
+      padding-left: 16px;
+      margin-top: 6px;
+    }
+    details.caveats li { margin-bottom: 5px; }
+
+    /* Prompt Pill when no building clicked */
+    .click-hint {
+      position: absolute;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 600;
+      background: rgba(27, 42, 35, 0.88);
+      color: var(--cream);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 7px 14px;
+      border-radius: 999px;
+      pointer-events: none;
+      box-shadow: 0 3px 12px rgba(0,0,0,0.18);
+    }
+
+    /* Mobile Responsive Drawer */
+    .mobile-toggle {
+      display: none;
+      border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(255,255,255,0.1);
+      color: var(--cream);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    @media (max-width: 820px) {
+      .mobile-toggle { display: inline-block; }
+      .brand .sub { display: none; }
+      aside.controls {
+        position: absolute;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        width: 305px;
+        transform: translateX(-100%);
+        transition: transform 0.22s ease;
+        box-shadow: 6px 0 24px rgba(0,0,0,0.2);
+      }
+      aside.controls.open { transform: translateX(0); }
+      .inspector {
+        top: auto;
+        bottom: 12px;
+        right: 12px;
+        left: 12px;
+        width: auto;
+        max-height: 46vh;
+      }
+      .map-legend {
+        bottom: 14px;
+        left: 12px;
+        min-width: 195px;
+        padding: 8px 11px;
+      }
+      .click-hint { font-size: 11px; padding: 6px 11px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <button class="mobile-toggle" id="btnDrawer">Filters</button>
+        <h1>MIRPUR DOHS</h1>
+        <span class="sub">Building Livability Explorer · Dhaka</span>
+      </div>
+      <div class="header-actions">
+        <div class="basemap-toggle">
+          <button id="btnMapEditorial" class="active">Editorial</button>
+          <button id="btnMapSatellite">Satellite</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="controls" id="sidebar">
+        <!-- 1. Criterion Mode Switcher -->
+        <div class="section">
+          <div class="section-label">1. View Score By Criterion</div>
+          <div class="mode-grid">
+            <button class="mode-btn full active" data-mode="combined">
+              <span class="mode-dot" style="background:#185A40"></span> Combined Livability
+            </button>
+            <button class="mode-btn" data-mode="sunlight">
+              <span class="mode-dot" style="background:#C97A1A"></span> Sunlight Only
+            </button>
+            <button class="mode-btn" data-mode="quiet">
+              <span class="mode-dot" style="background:#1B5E63"></span> Noise / Quietness
+            </button>
+            <button class="mode-btn" data-mode="nature">
+              <span class="mode-dot" style="background:#2A7A54"></span> Greenery &amp; Water
+            </button>
+            <button class="mode-btn" data-mode="wind">
+              <span class="mode-dot" style="background:#29617A"></span> Open Airflow
+            </button>
+          </div>
+        </div>
+
+        <!-- 2A. Weight Sliders (Combined Mode) -->
+        <div class="section" id="panelWeights">
+          <div class="section-label">2. Customize Criterion Weights</div>
+          <div class="sliders-wrap">
+            <div class="slider-row">
+              <div class="slider-head"><span>Year-Round Sunlight</span><span class="val" id="vSun">30%</span></div>
+              <input type="range" id="wSun" min="0" max="100" value="30" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><span>Greenery &amp; Water Views</span><span class="val" id="vNat">25%</span></div>
+              <input type="range" id="wNat" min="0" max="100" value="25" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><span>Quietness (Away from Traffic)</span><span class="val" id="vQui">25%</span></div>
+              <input type="range" id="wQui" min="0" max="100" value="25" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><span>Open Airflow Potential</span><span class="val" id="vWin">20%</span></div>
+              <input type="range" id="wWin" min="0" max="100" value="20" />
+            </div>
+          </div>
+          <div class="presets">
+            <button class="preset-btn" data-preset="30,25,25,20">Balanced</button>
+            <button class="preset-btn" data-preset="55,15,20,10">Max Sunlight</button>
+            <button class="preset-btn" data-preset="20,25,45,10">Quiet Retreat</button>
+            <button class="preset-btn" data-preset="20,50,15,15">Green &amp; Lake</button>
+          </div>
+        </div>
+
+        <!-- 2B. Floor Selector (Sunlight Mode Only) -->
+        <div class="section" id="panelFloors" style="display:none;">
+          <div class="section-label">2. Inspect Winter Sun By Floor (BD Numbering)</div>
+          <div class="floor-bar">
+            <button class="floor-btn active" data-floor="all">All</button>
+            <button class="floor-btn" data-floor="1">1F</button>
+            <button class="floor-btn" data-floor="2">2F</button>
+            <button class="floor-btn" data-floor="3">3F</button>
+            <button class="floor-btn" data-floor="4">4F</button>
+            <button class="floor-btn" data-floor="5">5F</button>
+          </div>
+          <p class="helper-note" id="floorNote">
+            <b>All Floors:</b> Year-round 12-month solar score combining winter sun, annual daylight, and how low a sunny floor starts. Click <b>1F–5F</b> to see exact winter shadows clear floor by floor!
+          </p>
+        </div>
+
+        <!-- 3. Building Filters -->
+        <div class="section">
+          <div class="section-label">3. Layout Filters</div>
+          <div class="toggles">
+            <label class="toggle-item">
+              <span>1-Row &amp; Corner buildings only</span>
+              <input type="checkbox" id="chkOpenOnly" />
+            </label>
+            <label class="toggle-item">
+              <span>Spotlight Top 15% only</span>
+              <input type="checkbox" id="chkTopOnly" />
+            </label>
+            <label class="toggle-item">
+              <span>Show busy main roads</span>
+              <input type="checkbox" id="chkMainRoads" checked />
+            </label>
+          </div>
+        </div>
+
+        <!-- 4. Live Stats -->
+        <div class="section">
+          <div class="section-label">Neighborhood Summary</div>
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="k-num" id="kpiShown">1,387</div>
+              <div class="k-lbl">Buildings shown</div>
+            </div>
+            <div class="kpi-card">
+              <div class="k-num" id="kpiAvg">—</div>
+              <div class="k-lbl">Avg active score</div>
+            </div>
+            <div class="kpi-card">
+              <div class="k-num" id="kpi1Row">—</div>
+              <div class="k-lbl">1-Row &amp; Corners</div>
+            </div>
+            <div class="kpi-card">
+              <div class="k-num" id="kpiTop">—</div>
+              <div class="k-lbl">Top building score</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 5. Honest Methodology & Caveats -->
+        <div class="section">
+          <details class="caveats">
+            <summary>How scores work &amp; honest limitations</summary>
+            <ul>
+              <li><b>Sunlight:</b> Exact 12-month solar angles (<code>pvlib</code>, 23.84° N) raycast against neighboring buildings at BD 1F–5F heights. Heat is not penalized.</li>
+              <li><b>Greenery &amp; Water:</b> 65% line-of-sight viewshed (250 m unobstructed FOV) + 35% proximity using 10 m Sentinel-2 (Dec 2026) NDVI/NDWI + OSM parks &amp; lakes.</li>
+              <li><b>Noise / Quietness:</b> Distance decay + acoustic building-row shielding from primary &amp; secondary arterials (Road 9, Ahmed Sofa Sarani, eastern highway).</li>
+              <li><b>Open Airflow (Important):</b> Satellite data cannot see interior floorplans or window layouts. This measures <i>exterior site airflow potential</i> — S/SE monsoon openness plus having 2+ unobstructed building sides (1-row or corner), which enables cross-ventilation if a unit spans both sides.</li>
+              <li><b>Caveats:</b> Where OpenStreetMap lacks exact floor counts, a 6-story (20 m) DOHS residential prior is used. Local non-GIS factors (seasonal smoke/odors, safety, exact flat split, water/gas) always need an on-site visit.</li>
+            </ul>
+          </details>
+        </div>
+      </aside>
+
+      <div class="map-stage">
+        <div id="map"></div>
+        <div class="click-hint" id="clickHint">Click any building to inspect its 1F–5F sunlight &amp; breakdown</div>
+
+        <!-- Dynamic Legend -->
+        <div class="map-legend">
+          <div class="legend-title" id="legendTitle">Combined Livability Score</div>
+          <div class="legend-ramp" id="legendRamp"></div>
+          <div class="legend-labels">
+            <span id="legMin">Lower (25)</span>
+            <span id="legMid">Average</span>
+            <span id="legMax">Best (92+)</span>
+          </div>
+          <div class="legend-road">
+            <span class="road-swatch"></span>
+            <span>Terracotta lines = busy main roads</span>
+          </div>
+        </div>
+
+        <!-- Building Inspector Card -->
+        <div class="inspector" id="inspector">
+          <div class="insp-top">
+            <div>
+              <div class="insp-title" id="iName">Building</div>
+              <div class="insp-sub" id="iMorph">1-Row Strip</div>
+            </div>
+            <button class="insp-close" id="btnCloseInsp" title="Close">&times;</button>
+          </div>
+          <div class="insp-score-box">
+            <div class="insp-score-big"><span id="iScore">78.4</span><small id="iUnit">/100</small></div>
+            <div class="insp-rank" id="iRank">Rank #42 of 1,387<br/>Top 3% in DOHS</div>
+          </div>
+
+          <div class="floor-chart-box">
+            <div class="floor-chart-title">
+              <span>WINTER DIRECT SUN BY FLOOR</span>
+              <span id="iFmin" style="color:#B86B14;">Min Sunny: BD 3F+</span>
+            </div>
+            <div class="floor-bars" id="iFloorBars"></div>
+          </div>
+
+          <div class="metric-bars" id="iBars"></div>
+          <div class="insp-meta" id="iMeta"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    // Single restrained 2-tone botanical/editorial palettes per mode (calm, zero rainbow clutter!)
+    const PALETTES = {
+      combined: {
+        title: 'Combined Livability Score',
+        min: 25, max: 92, labels: ['Lower (25)', 'Average', 'Best (92+)'],
+        stops: [[0, '#DFD9CC'], [0.35, '#C5CFC3'], [0.62, '#6DA485'], [0.84, '#1F6A4C'], [1, '#0D3F2B']]
+      },
+      sunlight: {
+        title: 'Year-Round Sunlight Score',
+        min: 15, max: 98, labels: ['Shaded (15)', 'Moderate', 'Bright (98)'],
+        stops: [[0, '#E3DED3'], [0.35, '#E4CA98'], [0.70, '#D99430'], [1, '#9E540C']]
+      },
+      sun_floor: {
+        title: 'Winter Direct Sun Hours (Nov–Feb)',
+        min: 0, max: 6.5, labels: ['0 hrs (Shade)', '3 hrs', '6.5+ hrs'],
+        stops: [[0, '#E2DDD2'], [0.22, '#DFCFAF'], [0.55, '#DF9F3B'], [0.82, '#C26E16'], [1, '#8A4208']]
+      },
+      quiet: {
+        title: 'Traffic Quietness Score',
+        min: 20, max: 100, labels: ['Loud Road (20)', 'Buffered', 'Quiet (100)'],
+        stops: [[0, '#DFBEB2'], [0.35, '#DFDCD4'], [0.68, '#7AAAB0'], [1, '#18545C']]
+      },
+      nature: {
+        title: 'Greenery & Water Viewshed',
+        min: 0, max: 85, labels: ['Low (0)', 'Nearby', 'Direct View (85+)'],
+        stops: [[0, '#E6E1D5'], [0.35, '#BDD3C0'], [0.70, '#589671'], [1, '#124C34']]
+      },
+      wind: {
+        title: 'Open Airflow Potential',
+        min: 5, max: 90, labels: ['Enclosed (5)', '1-Side', 'Open / 1-Row (90)'],
+        stops: [[0, '#E3DED3'], [0.40, '#B9CFD9'], [0.72, '#538FA8'], [1, '#194B63']]
+      }
+    };
+
+    function hexToRgb(h) {
+      const n = parseInt(h.slice(1), 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    }
+    function samplePalette(pal, val) {
+      const t = Math.max(0, Math.min(1, (val - pal.min) / (pal.max - pal.min)));
+      const st = pal.stops;
+      for (let i = 0; i < st.length - 1; i++) {
+        if (t >= st[i][0] && t <= st[i + 1][0]) {
+          const f = (t - st[i][0]) / (st[i + 1][0] - st[i][0]);
+          const a = hexToRgb(st[i][1]), b = hexToRgb(st[i + 1][1]);
+          const r = Math.round(a[0] + (b[0] - a[0]) * f);
+          const g = Math.round(a[1] + (b[1] - a[1]) * f);
+          const bl = Math.round(a[2] + (b[2] - a[2]) * f);
+          return `rgb(${r},${g},${bl})`;
+        }
+      }
+      return st[st.length - 1][1];
+    }
+    function cssGradient(pal) {
+      return `linear-gradient(90deg, ${pal.stops.map(s => `${s[1]} ${Math.round(s[0]*100)}%`).join(', ')})`;
+    }
+
+    // App State
+    const state = {
+      mode: 'combined',
+      floor: 'all',
+      weights: { s: 30, n: 25, q: 25, w: 20 },
+      openOnly: false,
+      topOnly: false,
+      showRoads: true,
+      basemap: 'editorial',
+      selectedId: null,
+    };
+
+    let DATA = null;
+    let map, canvasRenderer, tileEditorial, tileSat;
+    let bldgLayers = [];
+    let roadLayerGroup, waterLayerGroup, parkLayerGroup;
+
+    function initMap() {
+      canvasRenderer = L.canvas({ padding: 0.4 });
+      map = L.map('map', {
+        center: [23.8374, 90.3702],
+        zoom: 16,
+        minZoom: 14,
+        maxZoom: 19,
+        zoomControl: true,
+      });
+
+      // Clean warm-toned editorial light street map (Carto Positron Light) + Google Satellite toggle
+      tileEditorial = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; OpenStreetMap &copy; CARTO',
+        subdomains: 'abcd',
+        maxZoom: 20,
+        opacity: 0.55,
+      }).addTo(map);
+
+      tileSat = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+        attribution: '&copy; Google Satellite',
+        maxZoom: 21,
+      });
+
+      parkLayerGroup = L.layerGroup().addTo(map);
+      waterLayerGroup = L.layerGroup().addTo(map);
+      roadLayerGroup = L.layerGroup().addTo(map);
+    }
+
+    function computeActiveValue(b) {
+      if (state.mode === 'combined') {
+        const ws = state.weights.s, wn = state.weights.n, wq = state.weights.q, ww = state.weights.w;
+        const tot = ws + wn + wq + ww;
+        if (tot === 0) return b.o;
+        return (ws * b.s + wn * b.n + wq * b.q + ww * b.w) / tot;
+      }
+      if (state.mode === 'sunlight') {
+        if (state.floor === 'all') return b.s;
+        return b.wf[parseInt(state.floor, 10) - 1];
+      }
+      if (state.mode === 'quiet') return b.q;
+      if (state.mode === 'nature') return b.n;
+      if (state.mode === 'wind') return b.w;
+      return b.o;
+    }
+
+    function activePalette() {
+      if (state.mode === 'sunlight' && state.floor !== 'all') return PALETTES.sun_floor;
+      return PALETTES[state.mode];
+    }
+
+    function updateLegend() {
+      const pal = activePalette();
+      let title = pal.title;
+      if (state.mode === 'sunlight' && state.floor !== 'all') {
+        title = `Winter Sun on Floor ${state.floor}F (hrs/day)`;
+      }
+      document.getElementById('legendTitle').textContent = title;
+      document.getElementById('legendRamp').style.background = cssGradient(pal);
+      document.getElementById('legMin').textContent = pal.labels[0];
+      document.getElementById('legMid').textContent = pal.labels[1];
+      document.getElementById('legMax').textContent = pal.labels[2];
+    }
+
+    function refreshAll() {
+      if (!DATA) return;
+      updateLegend();
+
+      // Compute active scores & ranks across all buildings
+      const vals = DATA.buildings.map(b => computeActiveValue(b));
+      const sorted = [...vals].sort((a, b) => b - a);
+      const p85 = sorted[Math.floor(sorted.length * 0.15)] ?? 75;
+      const pal = activePalette();
+
+      let shownCount = 0, sumShown = 0, openCount = 0, topVal = 0;
+
+      bldgLayers.forEach(({ b, layer }, idx) => {
+        const val = vals[idx];
+        const passesOpen = !state.openOnly || (b.r1 === 1 || b.co === 1);
+        const passesTop = !state.topOnly || (val >= p85);
+        const visible = passesOpen && passesTop;
+        const isSel = b.id === state.selectedId;
+
+        if (visible) {
+          shownCount++;
+          sumShown += val;
+          if (b.r1 === 1 || b.co === 1) openCount++;
+          if (val > topVal) topVal = val;
+        }
+
+        const fillCol = samplePalette(pal, val);
+        const isSat = state.basemap === 'satellite';
+        layer.setStyle({
+          fillColor: fillCol,
+          fillOpacity: visible ? (isSat ? 0.78 : 0.94) : 0.08,
+          color: isSel ? '#111827' : (visible ? (val >= p85 ? '#123023' : '#7D786C') : '#C8C2B5'),
+          weight: isSel ? 2.6 : (visible ? (val >= p85 ? 1.1 : 0.55) : 0.25),
+          opacity: visible ? 0.95 : 0.25,
+        });
+      });
+
+      document.getElementById('kpiShown').textContent = shownCount.toLocaleString();
+      const unitSuffix = (state.mode === 'sunlight' && state.floor !== 'all') ? 'h' : '';
+      document.getElementById('kpiAvg').textContent = shownCount ? (sumShown / shownCount).toFixed(1) + unitSuffix : '—';
+      document.getElementById('kpi1Row').textContent = openCount.toLocaleString();
+      document.getElementById('kpiTop').textContent = shownCount ? topVal.toFixed(1) + unitSuffix : '—';
+
+      // Refresh inspector if a building is currently selected
+      if (state.selectedId !== null) {
+        const found = DATA.buildings.find(x => x.id === state.selectedId);
+        if (found) renderInspector(found, vals, sorted);
+      }
+    }
+
+    function renderInspector(b, allVals, sortedDesc) {
+      document.getElementById('clickHint').style.display = 'none';
+      const insp = document.getElementById('inspector');
+      insp.classList.add('visible');
+
+      const val = computeActiveValue(b);
+      const rank = sortedDesc.findIndex(v => v <= val) + 1;
+      const pct = Math.max(1, Math.round((rank / sortedDesc.length) * 100));
+      const isFloorHrs = (state.mode === 'sunlight' && state.floor !== 'all');
+
+      document.getElementById('iName').textContent = b.nm || `Mirpur DOHS Building #${b.id}`;
+      document.getElementById('iMorph').textContent = `${b.m} · Open: ${b.op} · ~${b.h}m`;
+      document.getElementById('iScore').textContent = val.toFixed(1);
+      document.getElementById('iUnit').textContent = isFloorHrs ? ' hrs/day' : '/100';
+      document.getElementById('iRank').innerHTML = `Rank <b>#${rank}</b> of ${sortedDesc.length.toLocaleString()}<br/>Top ${pct}% in DOHS`;
+
+      const fminTxt = b.fm > 0 ? `Min Sunny: BD ${b.fm}F+` : 'North-blocked in winter';
+      document.getElementById('iFmin').textContent = fminTxt;
+
+      // 5-floor bar chart
+      const fbWrap = document.getElementById('iFloorBars');
+      fbWrap.innerHTML = '';
+      b.wf.forEach((hrs, i) => {
+        const fl = i + 1;
+        const hPct = Math.max(6, Math.min(100, (hrs / 6.5) * 100));
+        const activeBar = (state.mode === 'sunlight' && state.floor === String(fl));
+        const col = activeBar ? '#9E540C' : (hrs >= 2.5 ? '#D4912A' : '#CFC9BC');
+        fbWrap.innerHTML += `
+          <div class="fb-col">
+            <div class="fb-val">${hrs.toFixed(1)}h</div>
+            <div class="fb-bar" style="height:${hPct}%; background:${col};"></div>
+            <div class="fb-lbl">${fl}F</div>
+          </div>`;
+      });
+
+      // 4 breakdown bars
+      const bars = [
+        { lbl: 'Year-Round Sunlight', v: b.s, col: '#C97A1A', note: `${b.af5}h/day annual (5F)` },
+        { lbl: 'Greenery & Water Views', v: b.n, col: '#2A7A54', note: `FOV ${b.gf}% green, ${b.wtf}% water` },
+        { lbl: 'Traffic Quietness', v: b.q, col: '#1B5E63', note: `${b.rd}m to ${b.rn} (~${b.db} dB)` },
+        { lbl: 'Open Airflow Potential', v: b.w, col: '#29617A', note: b.r1 ? 'Opposite open sides' : (b.co ? 'Corner open sides' : 'Single open side') },
+      ];
+      document.getElementById('iBars').innerHTML = bars.map(m => `
+        <div class="m-row">
+          <div class="m-head">
+            <span>${m.lbl} <span style="font-weight:400; color:#64746B;">(${m.note})</span></span>
+            <span>${m.v.toFixed(0)}</span>
+          </div>
+          <div class="m-track"><div class="m-fill" style="width:${Math.min(100, m.v)}%; background:${m.col};"></div></div>
+        </div>`).join('');
+
+      document.getElementById('iMeta').innerHTML =
+        `Footprint: <b>${b.a} m²</b> · Height source: <code>${b.hs}</code> · Nearby construction signal: <b>${b.cd}%</b>`;
+    }
+
+    function bindEvents() {
+      // Mode switching
+      document.querySelectorAll('.mode-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.mode = btn.dataset.mode;
+          document.getElementById('panelWeights').style.display = state.mode === 'combined' ? 'block' : 'none';
+          document.getElementById('panelFloors').style.display = state.mode === 'sunlight' ? 'block' : 'none';
+          refreshAll();
+        });
+      });
+
+      // Weight sliders
+      const syncWeights = () => {
+        const s = +document.getElementById('wSun').value;
+        const n = +document.getElementById('wNat').value;
+        const q = +document.getElementById('wQui').value;
+        const w = +document.getElementById('wWin').value;
+        const tot = s + n + q + w || 1;
+        state.weights = { s, n, q, w };
+        document.getElementById('vSun').textContent = Math.round(s / tot * 100) + '%';
+        document.getElementById('vNat').textContent = Math.round(n / tot * 100) + '%';
+        document.getElementById('vQui').textContent = Math.round(q / tot * 100) + '%';
+        document.getElementById('vWin').textContent = Math.round(w / tot * 100) + '%';
+        refreshAll();
+      };
+      ['wSun', 'wNat', 'wQui', 'wWin'].forEach(id => {
+        document.getElementById(id).addEventListener('input', syncWeights);
+      });
+
+      // Presets
+      document.querySelectorAll('.preset-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const [s, n, q, w] = btn.dataset.preset.split(',').map(Number);
+          document.getElementById('wSun').value = s;
+          document.getElementById('wNat').value = n;
+          document.getElementById('wQui').value = q;
+          document.getElementById('wWin').value = w;
+          syncWeights();
+        });
+      });
+
+      // Floor switcher
+      document.querySelectorAll('.floor-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.floor-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.floor = btn.dataset.floor;
+          const note = state.floor === 'all'
+            ? '<b>All Floors:</b> Year-round 12-month solar score combining winter sun, annual daylight, and minimum sunny floor.'
+            : `<b>BD ${state.floor}F (Winter Nov–Feb):</b> Direct winter sunlight hours/day reaching Floor ${state.floor}F — watch shadows cast by south neighbors clear as you step up from 1F to 5F!`;
+          document.getElementById('floorNote').innerHTML = note;
+          refreshAll();
+        });
+      });
+
+      // Checkboxes
+      document.getElementById('chkOpenOnly').addEventListener('change', e => { state.openOnly = e.target.checked; refreshAll(); });
+      document.getElementById('chkTopOnly').addEventListener('change', e => { state.topOnly = e.target.checked; refreshAll(); });
+      document.getElementById('chkMainRoads').addEventListener('change', e => {
+        state.showRoads = e.target.checked;
+        if (state.showRoads) roadLayerGroup.addTo(map); else map.removeLayer(roadLayerGroup);
+      });
+
+      // Basemap switcher
+      document.getElementById('btnMapEditorial').addEventListener('click', () => {
+        state.basemap = 'editorial';
+        document.getElementById('btnMapEditorial').classList.add('active');
+        document.getElementById('btnMapSatellite').classList.remove('active');
+        map.removeLayer(tileSat); tileEditorial.addTo(map);
+        parkLayerGroup.addTo(map); waterLayerGroup.addTo(map);
+        refreshAll();
+      });
+      document.getElementById('btnMapSatellite').addEventListener('click', () => {
+        state.basemap = 'satellite';
+        document.getElementById('btnMapSatellite').classList.add('active');
+        document.getElementById('btnMapEditorial').classList.remove('active');
+        map.removeLayer(tileEditorial); tileSat.addTo(map);
+        map.removeLayer(parkLayerGroup); map.removeLayer(waterLayerGroup);
+        refreshAll();
+      });
+
+      // Close inspector
+      document.getElementById('btnCloseInsp').addEventListener('click', () => {
+        state.selectedId = null;
+        document.getElementById('inspector').classList.remove('visible');
+        refreshAll();
+      });
+
+      // Mobile drawer
+      document.getElementById('btnDrawer').addEventListener('click', () => {
+        document.getElementById('sidebar').classList.toggle('open');
+      });
+    }
+
+    async function loadData() {
+      const res = await fetch('./data.json');
+      DATA = await res.json();
+
+      // Render soft parks & water on editorial basemap
+      DATA.parks.forEach(coords => {
+        L.polygon(coords, {
+          renderer: canvasRenderer,
+          fillColor: '#C5DBC7', fillOpacity: 0.72, color: '#9BB89E', weight: 1, interactive: false
+        }).addTo(parkLayerGroup);
+      });
+      DATA.water.forEach(coords => {
+        L.polygon(coords, {
+          renderer: canvasRenderer,
+          fillColor: '#A9C9D6', fillOpacity: 0.80, color: '#7EA6B8', weight: 1, interactive: false
+        }).addTo(waterLayerGroup);
+      });
+      DATA.mainRoads.forEach(r => {
+        L.polyline(r.c, {
+          renderer: canvasRenderer,
+          color: r.t === 'p' ? '#B96B52' : '#CE8B70',
+          weight: r.t === 'p' ? 4.2 : 3.0,
+          opacity: 0.85,
+          interactive: false
+        }).addTo(roadLayerGroup);
+      });
+
+      // Render all 1,387 clickable buildings on Leaflet Canvas
+      DATA.buildings.forEach(b => {
+        const layer = L.polygon(b.c, {
+          renderer: canvasRenderer,
+          fillColor: '#B6C9B8', fillOpacity: 0.9, color: '#7D786C', weight: 0.55
+        }).addTo(map);
+
+        layer.on('click', () => {
+          state.selectedId = b.id;
+          refreshAll();
+          if (window.innerWidth <= 820) {
+            document.getElementById('sidebar').classList.remove('open');
+          }
+        });
+        bldgLayers.push({ b, layer });
+      });
+
+      refreshAll();
+    }
+
+    initMap();
+    bindEvents();
+    loadData();
+  </script>
+</body>
+</html>
